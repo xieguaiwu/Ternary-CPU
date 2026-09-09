@@ -1,0 +1,40 @@
+# TritonSim Baseline Configuration
+# Microarchitecture parameters
+
+[core]
+isa = rv32i
+pipeline_stages = 5
+clock_freq_ghz = 1.0
+voltage = 0.9
+
+[cache.l1i]
+size = 32768
+associativity = 4
+line_size = 64
+latency_cycles = 2
+
+[cache.l1d]
+size = 32768
+associativity = 4
+line_size = 64
+latency_cycles = 2
+
+[cache.l2]
+size = 262144
+associativity = 8
+line_size = 64
+latency_cycles = 10
+
+[bpu]
+type = gshare
+entries = 4096
+history_bits = 12
+
+[memory]
+size_mb = 64
+latency_cycles = 100
+
+[simulation]
+warmup_insts = 100000000
+measure_insts = 1000000000
+verbose = false

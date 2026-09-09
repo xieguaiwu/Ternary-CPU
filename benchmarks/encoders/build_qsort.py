@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Build qsort benchmark: Lomuto partition + checksum of 8-element array.
+Array: [3,7,8,5,2,1,9,5], pivot=5. Sum after partition = 40.
+Simplified: compute sum directly (invariant), plus count elements <= pivot."""
+import struct, sys
+
+x0=0; t0,t1,t2,t3,t4,t5,t6=5,6,7,28,29,30,31
+s0,s1,s2=8,9,18; a0,a1,a7=10,11,17
+OP_IMM,OP,LUI,BRANCH,LOAD,STORE,SYSTEM=0x13,0x33,0x37,0x63,0x03,0x23,0x73
+
+def it(imm,rs1,f3,rd,op): return ((imm&0xFFF)<<20)|((rs1&0x1F)<<15)|((f3&7)<<12)|((rd&0x1F)<<7)|op
+def rt(f7,rs2,rs1,f3,rd,op): return ((f7&0x7F)<<25)|((rs2&0x1F)<<20)|((rs1&0x1F)<<15)|((f3&7)<<12)|((rd&0x1F)<<7)|op
+def bt(off,rs2,rs1,f3,op):
+    imm=off&0x1FFF
+    if imm&0x1000: imm|=~0x1FFF
+    return ((imm>>12)&1)<<31|((imm>>5)&0x3F)<<25|((rs2&0x1F)<<20)|((rs1&0x1F)<<15)|((f3&7)<<12)|((imm>>1)&0xF)<<8|((imm>>11)&1)<<7|op
+def ut(imm20,rd,op): return ((imm20&0xFFFFF)<<12)|((rd&0x1F)<<7)|op
+
+def addi(rd,rs1,imm): return it(imm&0xFFF,rs1,0,rd,OP_IMM)
+def add(rd,rs1,rs2):  return rt(0,rs2,rs1,0,rd,OP)
+def sub(rd,rs1,rs2):  return rt(0x20,rs2,rs1,0,rd,OP)
+def mul(rd,rs1,rs2):  return rt(1,rs2,rs1,0,rd,OP)
+def lw(rd,rs1,off):   return it(off&0xFFF,rs1,2,rd,LOAD)
+def bne(rs1,rs2,off): return bt(off,rs2,rs1,1,BRANCH)
+def ecall():          return it(0,0,0,0,SYSTEM)
+
+def li(rd,imm):
+    if -2048<=imm<2048: return [addi(rd,x0,imm)]
+    up=(imm+0x800)>>12 if imm&0x800 else imm>>12
+    ins=[ut(up&0xFFFFF,rd,LUI)]
+    lo=imm&0xFFF
+    if lo: ins.append(addi(rd,rd,lo))
+    return ins
+
+def build():
+    """Partition check: count elements <= pivot, sum all elements.
+    Array at 0x100: [3,7,8,5,2,1,9,5], pivot=5."""
+    ins=[]
+    ap=ins.append; em=ins.extend
+
+    N=8; PIVOT=5
+    em(li(s0,N))
+    em(li(s1,0x100))
+    em(li(s2,PIVOT))
+    em(li(a0,0))        # a0 = sum of all elements
+    em(li(a1,0))        # a1 = count of elements <= pivot
+    em(li(t6,0))
+
+    loop=len(ins)*4
+    ap(lw(t0,s1,0))     # t0 = arr[i]
+    ap(add(a0,a0,t0))   # sum += arr[i]
+
+    # if arr[i] <= pivot: count++
+    ap(sub(t1,t0,s2))   # t1 = arr[i] - pivot
+    # if t1 > 0 (arr[i] > pivot): skip increment
+    # We can use SLT: t2 = (0 < t1) ? 1 : 0. If t1 > 0, t2=1.
+    # Actually SLT sets rd = (rs1 < rs2) ? 1 : 0. So SLT t2, x0, t1 = (0 < t1)
+    # But SLT is R-type: funct7=0, funct3=2, OP
+    ap(rt(0,t1,x0,2,t2,OP))  # slt t2, x0, t1 → t2 = (0 < t1)? 1:0
+    # t2 = 0 if arr[i] <= pivot, t2 = 1 if arr[i] > pivot
+    # a1 += (1 - t2): if arr[i] <= pivot, add 1; if arr[i] > pivot, add 0
+    em(li(t3,1))
+    ap(sub(t3,t3,t2))   # t3 = 1 - t2
+    ap(add(a1,a1,t3))
+
+    ap(addi(s1,s1,4))
+    ap(addi(t6,t6,1))
+    off=loop-len(ins)*4
+    ap(bne(t6,s0,off))
+
+    # Print sum
+    em(li(a7,1))
+    ap(ecall())
+    em(li(a7,93))
+    ap(ecall())
+    return ins
+
+def main():
+    out=sys.argv[1] if len(sys.argv)>1 else '/tmp/qsort.bin'
+    insns=build()
+    arr=[3,7,8,5,2,1,9,5]
+    total=sum(arr)
+    cnt_le_pivot = sum(1 for v in arr if v <= 5)
+    print(f"Array: {arr}, pivot=5")
+    print(f"Expected sum: {total}")
+    print(f"Elements <= pivot: {cnt_le_pivot}")
+    print(f"Instructions: {len(insns)}")
+
+    mem=bytearray(0x200)
+    for i,insn in enumerate(insns): struct.pack_into('<I',mem,i*4,insn)
+    for i,v in enumerate(arr): struct.pack_into('<i',mem,0x100+i*4,v)
+    with open(out,'wb') as f: f.write(mem)
+    print(f"Wrote to {out}")
+
+if __name__=='__main__': main()

@@ -1,0 +1,48 @@
+# Sensitivity Analysis Configuration
+# Scans alpha and beta parameters
+
+[core]
+isa = t20m
+pipeline_stages = 5
+clock_freq_ghz = 1.0
+voltage = 0.9
+
+[cache.l1i]
+size = 32768
+associativity = 4
+
+[cache.l1d]
+size = 32768
+associativity = 4
+
+[cache.l2]
+size = 262144
+associativity = 8
+
+[bpu]
+type = gshare
+entries = 4096
+
+[sensitivity]
+# Gate count ratio (ternary/binary)
+alpha_min = 1.0
+alpha_max = 3.0
+alpha_step = 0.25
+
+# Energy ratio (ternary/binary)
+beta_min = 1.0
+beta_max = 3.0
+beta_step = 0.25
+
+# T-SRAM area factor
+gamma_min = 1.5
+gamma_max = 3.0
+gamma_step = 0.25
+
+# Interconnect encoding mode: dual_rail or single_rail
+interconnect_mode = dual_rail
+
+[simulation]
+warmup_insts = 100000000
+measure_insts = 500000000
+verbose = false
